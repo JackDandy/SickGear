@@ -1,8 +1,9 @@
 name: Build snap
 
-# Builds the SickGear snap of a release for the platforms other than amd64 (amd64 is built and tested on a PC),
-# arm64 natively on the GitHub ARM runner, armhf, ppc64el and s390x under QEMU. The snaps are kept as artifacts to be
-# tested and published by hand, this workflow uploads nothing to the Snap Store.
+# Builds the arm64 SickGear snap of a release natively on the GitHub ARM runner, in minutes and with no build queue.
+# amd64 is built and tested on a PC; armhf, ppc64el and s390x go to Launchpad, as no QEMU snap builder takes a core24
+# base (diddlesnaps/snapcraft-multiarch-action stops at core20, tried 2026-12-01). The snap is kept as an artifact to
+# be checked and published by hand, this workflow uploads nothing to the Snap Store.
 # Start: gh workflow run build-snap.yml -R JackDandy/SickGear --ref main [-f tag=release_3.N.M]
 
 on:
@@ -29,29 +30,13 @@ jobs:
             | grep -i '^location:' | sed 's#.*/tag/##' | tr -d '\r\n')
           echo "$TAG" | grep -q -E '^release_[0-9]+\.[0-9]+\.[0-9]+$' || { echo "not a release tag: $TAG"; exit 1; }
           echo "tag=$TAG" >> "$GITHUB_OUTPUT"
-          echo "Building snaps of $TAG"
+          echo "Building the arm64 snap of $TAG"
 
   build:
-    name: Snap ${{ matrix.arch }}
+    name: Snap arm64
     needs: release
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - arch: arm64
-            runner: ubuntu-24.04-arm
-            native: true
-          - arch: armhf
-            runner: ubuntu-latest
-            native: false
-          - arch: ppc64el
-            runner: ubuntu-latest
-            native: false
-          - arch: s390x
-            runner: ubuntu-latest
-            native: false
-    runs-on: ${{ matrix.runner }}
-    timeout-minutes: 300
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
         with:
@@ -71,28 +56,15 @@ jobs:
           head -1 src/CHANGES.md
           grep -E '^(name|base):' src/snap/snapcraft.yaml
 
-      - name: Build natively
-        if: matrix.native
-        id: native
+      - name: Build
+        id: build
         uses: snapcore/action-build@v1
         with:
           path: src
 
-      - name: Set up QEMU
-        if: ${{ !matrix.native }}
-        uses: docker/setup-qemu-action@v3
-
-      - name: Build under QEMU
-        if: ${{ !matrix.native }}
-        id: emulated
-        uses: diddlesnaps/snapcraft-multiarch-action@v1
-        with:
-          path: src
-          architecture: ${{ matrix.arch }}
-
       - uses: actions/upload-artifact@v4
         with:
-          name: sickgear-snap-${{ matrix.arch }}
-          path: ${{ steps.native.outputs.snap || steps.emulated.outputs.snap }}
+          name: sickgear-snap-arm64
+          path: ${{ steps.build.outputs.snap }}
           if-no-files-found: error
           retention-days: 14

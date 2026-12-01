@@ -1,0 +1,98 @@
+name: Build snap
+
+# Builds the SickGear snap of a release for the platforms other than amd64 (amd64 is built and tested on a PC),
+# arm64 natively on the GitHub ARM runner, armhf, ppc64el and s390x under QEMU. The snaps are kept as artifacts to be
+# tested and published by hand, this workflow uploads nothing to the Snap Store.
+# Start: gh workflow run build-snap.yml -R JackDandy/SickGear --ref main [-f tag=release_3.N.M]
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Release tag, empty for the latest release'
+        required: false
+        default: ''
+
+jobs:
+  release:
+    name: Release tag
+    runs-on: ubuntu-latest
+    outputs:
+      tag: ${{ steps.tag.outputs.tag }}
+    steps:
+      - id: tag
+        env:
+          TAG: ${{ inputs.tag }}
+        run: |
+          # the latest release from the redirect, the API is rate limited on shared runners
+          [ -n "$TAG" ] || TAG=$(curl -sI https://github.com/SickGear/SickGear/releases/latest \
+            | grep -i '^location:' | sed 's#.*/tag/##' | tr -d '\r\n')
+          echo "$TAG" | grep -q -E '^release_[0-9]+\.[0-9]+\.[0-9]+$' || { echo "not a release tag: $TAG"; exit 1; }
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+          echo "Building snaps of $TAG"
+
+  build:
+    name: Snap ${{ matrix.arch }}
+    needs: release
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: arm64
+            runner: ubuntu-24.04-arm
+            native: true
+          - arch: armhf
+            runner: ubuntu-latest
+            native: false
+          - arch: ppc64el
+            runner: ubuntu-latest
+            native: false
+          - arch: s390x
+            runner: ubuntu-latest
+            native: false
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 300
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: SickGear/SickGear
+          ref: ${{ needs.release.outputs.tag }}
+          path: src
+
+      - name: Snap folder
+        run: |
+          # a release made before the core24 snap folder was on main takes the snap folder of dev
+          if ! grep -q '^base: core24' src/snap/snapcraft.yaml; then
+            echo "the release has the old snap folder, using the one of dev"
+            git clone -q --depth 1 --branch dev https://github.com/SickGear/SickGear.git dev
+            rm -rf src/snap
+            cp -r dev/snap src/snap
+          fi
+          head -1 src/CHANGES.md
+          grep -E '^(name|base):' src/snap/snapcraft.yaml
+
+      - name: Build natively
+        if: matrix.native
+        id: native
+        uses: snapcore/action-build@v1
+        with:
+          path: src
+
+      - name: Set up QEMU
+        if: ${{ !matrix.native }}
+        uses: docker/setup-qemu-action@v3
+
+      - name: Build under QEMU
+        if: ${{ !matrix.native }}
+        id: emulated
+        uses: diddlesnaps/snapcraft-multiarch-action@v1
+        with:
+          path: src
+          architecture: ${{ matrix.arch }}
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: sickgear-snap-${{ matrix.arch }}
+          path: ${{ steps.native.outputs.snap || steps.emulated.outputs.snap }}
+          if-no-files-found: error
+          retention-days: 14

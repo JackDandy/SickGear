@@ -1,9 +1,10 @@
 name: Build snap
 
-# Builds the arm64 SickGear snap of a release natively on the GitHub ARM runner, in minutes and with no build queue.
-# amd64 is built and tested on a PC; armhf, ppc64el and s390x go to Launchpad, as no QEMU snap builder takes a core24
-# base (diddlesnaps/snapcraft-multiarch-action stops at core20, tried 2026-12-01). The snap is kept as an artifact to
-# be checked and published by hand, this workflow uploads nothing to the Snap Store.
+# Builds the arm64 and armhf SickGear snaps of a release natively on the GitHub ARM runner, in minutes and with no
+# build queue; the runner CPU runs 32-bit ARM code, armhf builds in an armhf LXD container. amd64 is built and tested
+# on a PC; ppc64el and s390x go to Launchpad, as no QEMU snap builder takes a core24 base
+# (diddlesnaps/snapcraft-multiarch-action stops at core20, tried 2026-12-01). The snaps are kept as artifacts to be
+# checked and published by hand, this workflow uploads nothing to the Snap Store.
 # Start: gh workflow run build-snap.yml -R JackDandy/SickGear --ref main [-f tag=release_3.N.M]
 
 on:
@@ -66,5 +67,47 @@ jobs:
         with:
           name: sickgear-snap-arm64
           path: ${{ steps.build.outputs.snap }}
+          if-no-files-found: error
+          retention-days: 14
+
+  armhf:
+    name: Snap armhf
+    needs: release
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 60
+    env:
+      TAG: ${{ needs.release.outputs.tag }}
+    steps:
+      - name: armhf container
+        run: |
+          sudo snap wait system seed.loaded
+          for i in 1 2 3 4 5; do sudo snap install lxd && break; sleep 20; done
+          sudo lxd init --auto
+          # the runner has no IPv6 route out, and docker drops forwarded LXD traffic
+          sudo lxc network set lxdbr0 ipv6.address none
+          sudo iptables -I DOCKER-USER -i lxdbr0 -j ACCEPT
+          sudo iptables -I DOCKER-USER -o lxdbr0 -m conntrack --ctstate RELATED,ESTABLISHED -j ACCEPT
+          sudo lxc launch ubuntu:24.04/armhf t32
+          for i in $(seq 1 30); do sudo lxc exec t32 -- getent hosts api.snapcraft.io && break; sleep 5; done
+          sudo lxc exec t32 -- snap wait system seed.loaded
+          for i in 1 2 3 4 5; do sudo lxc exec t32 -- snap install snapcraft --classic && break; sleep 20; done
+          sudo lxc exec t32 -- snapcraft --version
+          sudo lxc exec t32 -- sh -c 'apt-get -q update >/dev/null && apt-get -q -y install git >/dev/null'
+          sudo lxc exec t32 -- dpkg --print-architecture
+
+      - name: Build
+        run: |
+          sudo lxc exec t32 -- git clone -q --depth 1 --branch "$TAG" https://github.com/SickGear/SickGear.git /root/src
+          # a release made before the core24 snap folder was on main takes the snap folder of dev
+          sudo lxc exec t32 -- sh -c 'grep -q "^base: core24" /root/src/snap/snapcraft.yaml || { echo "the release has the old snap folder, using the one of dev"; git clone -q --depth 1 --branch dev https://github.com/SickGear/SickGear.git /root/dev && rm -rf /root/src/snap && cp -r /root/dev/snap /root/src/snap; }'
+          sudo lxc exec t32 -- sh -c 'head -1 /root/src/CHANGES.md; grep -E "^(name|base):" /root/src/snap/snapcraft.yaml'
+          sudo lxc exec t32 --cwd /root/src -- snapcraft pack --destructive-mode
+          sudo lxc file pull "t32/root/src/sickgear_${TAG#release_}_armhf.snap" .
+          ls -la ./*.snap
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: sickgear-snap-armhf
+          path: ./*.snap
           if-no-files-found: error
           retention-days: 14

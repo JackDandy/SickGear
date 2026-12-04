@@ -39,7 +39,7 @@ jobs:
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 60
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           repository: SickGear/SickGear
           ref: ${{ needs.release.outputs.tag }}
@@ -57,16 +57,20 @@ jobs:
           head -1 src/CHANGES.md
           grep -E '^(name|base):' src/snap/snapcraft.yaml
 
+      # snapcraft on the runner itself, as snapcore/action-build still runs on Node 20; the runner is Ubuntu 24.04, the
+      # same as the core24 base, and is thrown away after the job
       - name: Build
-        id: build
-        uses: snapcore/action-build@v1
-        with:
-          path: src
+        run: |
+          sudo snap wait system seed.loaded
+          for i in 1 2 3 4 5; do sudo snap install snapcraft --classic && break; sleep 20; done
+          snapcraft --version
+          cd src && sudo snapcraft pack --destructive-mode
+          ls -la ./*.snap
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: sickgear-snap-arm64
-          path: ${{ steps.build.outputs.snap }}
+          path: src/*.snap
           if-no-files-found: error
           retention-days: 14
 
@@ -105,7 +109,7 @@ jobs:
           sudo lxc file pull "t32/root/src/sickgear_${TAG#release_}_armhf.snap" .
           ls -la ./*.snap
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: sickgear-snap-armhf
           path: ./*.snap

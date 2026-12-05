@@ -7,6 +7,14 @@ start=$(date +%s)
 apt-get -q update
 apt-get -q -y install git python3 python3-venv python3-pip python3-dev python3-apt build-essential \
   libffi-dev libssl-dev libxml2-dev libxslt1-dev libyaml-dev pkg-config cmake zlib1g-dev curl >/dev/null
+# PyPI has no riscv64 wheels for some snapcraft needs (cryptography, ...) and rustup has no riscv64 toolchain for
+# their source builds, so they are built with Ubuntu's Rust
+if [ riscv64 = "$(uname -m)" ]; then
+  apt-get -q -y install rustc-1.89 cargo-1.89 >/dev/null
+  ln -sf /usr/bin/rustc-1.89 /usr/local/bin/rustc
+  ln -sf /usr/bin/cargo-1.89 /usr/local/bin/cargo
+  rustc --version
+fi
 
 # snapcraft 9.2.2 needs pygit2 1.18, which needs libgit2 1.9; Ubuntu 24.04 has 1.7, and the ppc64le pygit2 wheel misses
 # its bundled libssl, so libgit2 and pygit2 are built from source

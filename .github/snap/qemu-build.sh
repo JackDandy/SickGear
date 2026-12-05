@@ -8,6 +8,12 @@ start=$(date +%s)
 apt-get -q update
 apt-get -q -y install git python3 python3-venv python3-dev python3-apt build-essential libffi-dev libssl-dev \
   libxml2-dev libxslt1-dev libyaml-dev pkg-config squashfs-tools sudo >/dev/null
+# a SickGear requirement without a riscv64 wheel may need Rust for its source build, see qemu-tools.sh
+if [ riscv64 = "$(uname -m)" ]; then
+  apt-get -q -y install rustc-1.89 cargo-1.89 >/dev/null
+  ln -sf /usr/bin/rustc-1.89 /usr/local/bin/rustc
+  ln -sf /usr/bin/cargo-1.89 /usr/local/bin/cargo
+fi
 tar xf /cache/tools.tar -C /
 ldconfig
 # the part scriptlets call craftctl, which pip puts in the venv

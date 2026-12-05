@@ -1,9 +1,9 @@
 name: Build snap
 run-name: Snap ${{ inputs.tag || 'latest' }} ${{ inputs.request_id }}
 
-# Builds the arm64, armhf, ppc64el and s390x SickGear snaps of a release; amd64 is built and tested on a PC.
+# Builds the arm64, armhf, ppc64el, s390x and riscv64 SickGear snaps of a release; amd64 is built and tested on a PC.
 # arm64 and armhf build natively on the GitHub ARM runner (its CPU runs 32-bit ARM code, armhf builds in an armhf LXD
-# container). ppc64el and s390x build on the x86 runner under QEMU: snapd cannot run there, so snapcraft is installed
+# container). ppc64el, s390x and riscv64 build on the x86 runner under QEMU: snapd cannot run there, so snapcraft is installed
 # with pip in an emulated Ubuntu 24.04 container and its tools are cached per platform (a cold build takes 20 to 50 min).
 # Each job ends with a start test of its snap on the core24 base and then uploads the snap as an artifact, so an
 # artifact exists only for a snap that passed. Each artifact can be fetched as soon as its job ends; the PC checks and
@@ -160,13 +160,14 @@ jobs:
     name: Snap ${{ matrix.arch }}
     needs: release
     runs-on: ubuntu-24.04
-    timeout-minutes: 150
+    timeout-minutes: 300
     strategy:
       fail-fast: false
       matrix:
         include:
           - { arch: ppc64el, platform: linux/ppc64le, triplet: powerpc64le-linux-gnu }
           - { arch: s390x, platform: linux/s390x, triplet: s390x-linux-gnu }
+          - { arch: riscv64, platform: linux/riscv64, triplet: riscv64-linux-gnu }
     env:
       TAG: ${{ needs.release.outputs.tag }}
     steps:
@@ -228,7 +229,7 @@ jobs:
     runs-on: ubuntu-latest
     strategy:
       matrix:
-        arch: [ ppc64el, s390x ]
+        arch: [ ppc64el, s390x, riscv64 ]
     steps:
       - uses: actions/cache/restore@v5
         with:

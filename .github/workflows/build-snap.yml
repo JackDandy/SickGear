@@ -122,7 +122,12 @@ jobs:
           sudo lxc network set lxdbr0 ipv6.address none
           sudo iptables -I DOCKER-USER -i lxdbr0 -j ACCEPT
           sudo iptables -I DOCKER-USER -o lxdbr0 -m conntrack --ctstate RELATED,ESTABLISHED -j ACCEPT
-          sudo lxc launch ubuntu:24.04/armhf t32
+          # the first start of a fresh LXD can fail ("lxd forkstart ... exit status 1"), a new launch works
+          for i in 1 2 3; do
+            sudo lxc launch ubuntu:24.04/armhf t32 && break
+            sudo lxc delete -f t32 2>/dev/null; sleep 15
+          done
+          sudo lxc info t32 >/dev/null
           for i in $(seq 1 30); do sudo lxc exec t32 -- getent hosts api.snapcraft.io && break; sleep 5; done
           sudo lxc exec t32 -- snap wait system seed.loaded
           for i in 1 2 3 4 5; do sudo lxc exec t32 -- snap install snapcraft --classic && break; sleep 20; done
